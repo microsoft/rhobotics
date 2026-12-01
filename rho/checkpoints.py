@@ -78,10 +78,14 @@ def resolve_checkpoint(
     cache_dir: str | Path | None = None,
     include_training_state: bool = False,
 ) -> Path:
-    """Resolve a local checkpoint or download a portable Hugging Face bundle."""
+    """Resolve portable artifacts, optionally including declared training state."""
     local_path = Path(source).expanduser()
     if local_path.exists():
-        resolved = resolve_latest_checkpoint(local_path) if local_path.is_dir() else local_path
+        resolved = (
+            resolve_latest_checkpoint(local_path, validate_training_state=include_training_state)
+            if local_path.is_dir()
+            else local_path
+        )
         if resolved is None:
             raise FileNotFoundError(f"No completed checkpoint found at: {local_path}")
         return resolved
@@ -102,7 +106,7 @@ def resolve_checkpoint(
             + (f" at revision {revision!r}" if revision is not None else "")
         ) from exc
 
-    resolved = resolve_latest_checkpoint(Path(downloaded))
+    resolved = resolve_latest_checkpoint(Path(downloaded), validate_training_state=include_training_state)
     if resolved is None:
         raise FileNotFoundError(f"Downloaded Hugging Face repository is not a valid checkpoint: {source}")
     return resolved
@@ -385,19 +389,21 @@ def validate_checkpoint_bundle(
     return manifest
 
 
-def validate_checkpoint(checkpoint_path: str | Path) -> None:
+def validate_checkpoint(checkpoint_path: str | Path, *, validate_training_state: bool = True) -> None:
     checkpoint_path = Path(checkpoint_path)
     if is_checkpoint_bundle(checkpoint_path):
-        validate_checkpoint_bundle(checkpoint_path)
+        validate_checkpoint_bundle(checkpoint_path, validate_training_state=validate_training_state)
         return
     _require_nonempty_file(checkpoint_path)
 
 
-def list_completed_checkpoints(checkpoint_root: str | Path) -> list[Path]:
+def list_completed_checkpoints(
+    checkpoint_root: str | Path, *, validate_training_state: bool = True
+) -> list[Path]:
     """List valid numbered bundles and legacy files in ascending step order."""
     checkpoint_root = Path(checkpoint_root)
     if is_checkpoint_bundle(checkpoint_root) or checkpoint_root.is_file():
-        validate_checkpoint(checkpoint_root)
+        validate_checkpoint(checkpoint_root, validate_training_state=validate_training_state)
         return [checkpoint_root]
     if not checkpoint_root.is_dir():
         return []
@@ -407,7 +413,7 @@ def list_completed_checkpoints(checkpoint_root: str | Path) -> list[Path]:
         if not is_checkpoint_bundle(candidate) and not (candidate.is_file() and candidate.suffix == ".pt"):
             continue
         try:
-            validate_checkpoint(candidate)
+            validate_checkpoint(candidate, validate_training_state=validate_training_state)
         except (FileNotFoundError, ValueError) as exc:
             logger.warning("Ignoring invalid checkpoint %s: %s", candidate, exc)
             continue
@@ -550,16 +556,18 @@ def remove_bundle_training_state(checkpoint_dir: str | Path) -> bool:
         return False
 
 
-def resolve_latest_checkpoint(checkpoint_root: str | Path) -> Path | None:
+def resolve_latest_checkpoint(
+    checkpoint_root: str | Path, *, validate_training_state: bool = True
+) -> Path | None:
     """Find the highest completed checkpoint, with legacy format compatibility."""
     checkpoint_root = Path(checkpoint_root)
     if is_checkpoint_bundle(checkpoint_root) or checkpoint_root.is_file():
-        validate_checkpoint(checkpoint_root)
+        validate_checkpoint(checkpoint_root, validate_training_state=validate_training_state)
         return checkpoint_root
     if not checkpoint_root.is_dir():
         return None
 
-    completed = list_completed_checkpoints(checkpoint_root)
+    completed = list_completed_checkpoints(checkpoint_root, validate_training_state=validate_training_state)
     if completed:
         return completed[-1]
 

@@ -342,6 +342,7 @@ def validate_checkpoint_bundle(
     checkpoint_dir: str | Path,
     *,
     verify_safetensors_headers: bool = False,
+    validate_training_state: bool = True,
 ) -> dict[str, Any]:
     """Validate referenced files without reading large tensor payloads.
 
@@ -349,6 +350,8 @@ def validate_checkpoint_bundle(
     file existence, and non-zero sizes so checkpoint retention does not add
     work proportional to model size. Header validation is available for
     explicit integrity checks and still does not load tensor data.
+    Set ``validate_training_state=False`` when only portable model artifacts
+    are needed and a declared training-state file may not be downloaded.
     """
     checkpoint_dir = Path(checkpoint_dir)
     _require_nonempty_file(checkpoint_dir / MANIFEST_FILE)
@@ -357,10 +360,12 @@ def validate_checkpoint_bundle(
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict):
         raise ValueError(f"Checkpoint manifest has invalid artifacts section: {checkpoint_dir}")
-    for filename in artifacts.values():
+    for artifact, filename in artifacts.items():
         if filename is not None:
             if not isinstance(filename, str) or not filename:
                 raise ValueError(f"Checkpoint manifest contains an invalid artifact name: {filename!r}")
+            if artifact == "training_state" and not validate_training_state:
+                continue
             _require_nonempty_file(checkpoint_dir / filename)
 
     shard_paths = _weight_shard_paths(checkpoint_dir)
@@ -417,7 +422,7 @@ def load_bundle_weights(model: nn.Module, checkpoint_dir: str | Path, *, strict:
     checkpoint_dir = Path(checkpoint_dir)
     started = time.perf_counter()
     with checkpoint_lease(checkpoint_dir):
-        validate_checkpoint_bundle(checkpoint_dir, verify_safetensors_headers=False)
+        validate_checkpoint_bundle(checkpoint_dir, validate_training_state=False)
         state_dict = _load_bundle_state_dict(checkpoint_dir)
         result = model.load_state_dict(state_dict, strict=strict)
     logger.info(
@@ -435,7 +440,7 @@ def load_bundle_state_dict(checkpoint_dir: str | Path) -> dict[str, torch.Tensor
     checkpoint_dir = Path(checkpoint_dir)
     started = time.perf_counter()
     with checkpoint_lease(checkpoint_dir):
-        validate_checkpoint_bundle(checkpoint_dir, verify_safetensors_headers=False)
+        validate_checkpoint_bundle(checkpoint_dir, validate_training_state=False)
         state_dict = _load_bundle_state_dict(checkpoint_dir)
     logger.info(
         "Safetensors state dict loaded in %.2fs from %s",

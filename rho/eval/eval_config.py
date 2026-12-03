@@ -528,7 +528,9 @@ class EvalConfig:
             include_training_state=False,
         )
         if self.pretrained_checkpoint.is_dir():
-            resolved_checkpoint = resolve_latest_checkpoint(self.pretrained_checkpoint)
+            resolved_checkpoint = resolve_latest_checkpoint(
+                self.pretrained_checkpoint, validate_training_state=False
+            )
             if resolved_checkpoint is None:
                 raise FileNotFoundError(
                     f"No completed checkpoint found in directory: {self.pretrained_checkpoint}"
